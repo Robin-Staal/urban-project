@@ -138,23 +138,27 @@ def _encode_wrapper(args):
 
 
 def encode_trajectory_dict(trajectory_dict: Dict[str or int, pd.DataFrame],
-                           ignore_time: bool = False) -> Dict[str or int, np.ndarray]:
+                           ignore_time: bool = False,
+                           numerical_features: List[str] = ()) -> Dict[str or int, np.ndarray]:
     """
     Create a dict containing encoded trajectories from a dict containing pandas.DataFrame trajectories
     :param trajectory_dict: {trajectory_id: pd.DataFrame}
     :param ignore_time: Only convert latitude and longitude
+    :param numerical_features: Additional float columns appended after lat/lon/hour/dow (e.g., OSM features)
     :return: encoded_dict: {trajectory_id: np.ndarray}
     """
     log.info("Encoding trajectories...")
     start = timer()
+    numerical_features = list(numerical_features)
     if Config.parallelization_enabled():
         keys = list(trajectory_dict.keys())
-        generator = ((trajectory_dict[key], ignore_time) for key in keys)
+        generator = ((trajectory_dict[key], ignore_time, [], {}, numerical_features) for key in keys)
         with mp.Pool(mp.cpu_count()) as pool:
             encoded_dict = dict(zip(keys, pool.map(_encode_wrapper, generator)))
     else:
         encoded_dict = {
-            key: encode_trajectory(trajectory_dict[key], ignore_time=ignore_time) for key in tqdm(
+            key: encode_trajectory(trajectory_dict[key], ignore_time=ignore_time,
+                                   numerical_features=numerical_features) for key in tqdm(
                 trajectory_dict, desc='Encoding', total=len(trajectory_dict))
         }
     log.info(f"Encoded trajectories in {round(timer() - start)}s.")
@@ -162,7 +166,8 @@ def encode_trajectory_dict(trajectory_dict: Dict[str or int, pd.DataFrame],
 
 
 def get_encoded_trajectory_dict(dataset: str, basename: str, encoded_file: str = None, ignore_time: bool = False,
-                                trajectory_dict:  Dict[str or int, pd.DataFrame] = None) -> dict:
+                                trajectory_dict:  Dict[str or int, pd.DataFrame] = None,
+                                numerical_features: List[str] = ()) -> dict:
     """
     Load encoded trajectories from cache file if the file exists or generate the encodings.
     :param dataset: Trajectories of which dataset
@@ -170,16 +175,19 @@ def get_encoded_trajectory_dict(dataset: str, basename: str, encoded_file: str =
     :param encoded_file: File to store the encoded trajectories
     :param ignore_time: Only convert latitude and longitude
     :param trajectory_dict: provide a dict of trajectories to avoid loading from file
+    :param numerical_features: Additional float columns to encode (cache file name includes them)
     :return:
     """
-    encoded_file = Config.get_cache_dir(dataset=dataset) + basename + "_encoded_dict.pickle" if \
+    feat_tag = f"_{len(numerical_features)}num" if numerical_features else ""
+    encoded_file = Config.get_cache_dir(dataset=dataset) + basename + feat_tag + "_encoded_dict.pickle" if \
         encoded_file is None else encoded_file
     if Config.is_caching() and Path(encoded_file).exists():
         encoded_dict = load(encoded_file)
     else:
         if trajectory_dict is None:
             trajectory_dict = load_trajectory_dict(dataset=dataset, basename=basename)
-        encoded_dict = encode_trajectory_dict(trajectory_dict, ignore_time=ignore_time)
+        encoded_dict = encode_trajectory_dict(trajectory_dict, ignore_time=ignore_time,
+                                              numerical_features=numerical_features)
         if Config.is_caching():
             store(encoded_dict, encoded_file)
     return encoded_dict

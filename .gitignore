@@ -5,6 +5,7 @@
 
 # Folders that SHOULD NOT be committed and pushed to your repository
 # If you put any files inside the two folders below, it will NOT be committed
+~/
 data/
 deprecated/
 # output/  # Included as submodule

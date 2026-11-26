@@ -44,17 +44,21 @@ Path(param_path).mkdir(exist_ok=True)
 LEARNING_RATE = Config.get_learning_rate()
 MODEL_NAME = 'RAoPT'
 FEATURES = ['latlon', 'hour', 'dow']
+EXTRA_BLOCK = 'osm'  # Name of the feature block holding all additional numerical features (e.g., OSM map features)
+EXTRA_EMBEDDING_SIZE = 16
 log = logging.getLogger()
 # CONSTANTS ####################################################################
 
 
-def _encode(x: List[pd.DataFrame]) -> np.ndarray:
+def _encode(x: List[pd.DataFrame], numerical_features: List[str] = ()) -> np.ndarray:
     """
     Encode a list of trajectories represented as pandas.DataFrame
     :param x: list of trajectories as DataFrames
+    :param numerical_features: Additional float columns to encode (must match the model's training features)
     :return: list of trajectories as numpy arrays
     """
-    encodings = [encode_trajectory(t) for t in tqdm(x, total=len(x), desc='Encoding', leave=False)]
+    encodings = [encode_trajectory(t, numerical_features=list(numerical_features))
+                 for t in tqdm(x, total=len(x), desc='Encoding', leave=False)]
     return encodings
 
 
@@ -96,6 +100,7 @@ class AttackModel:
             embedding_size: Dict[str, int] = None,
             learning_rate: float = LEARNING_RATE,
             parameter_file: str = None,
+            numerical_features: List[str] = None,
     ):
         """
         Initialize the model
@@ -107,10 +112,13 @@ class AttackModel:
         :param learning_rate: The Adam learning rate to use
         :param parameter_file: File to save parameters of the model
         :param reference_point: (lat, lon)
+        :param numerical_features: Additional float columns (e.g., OSM features). They are encoded after
+                                   lat/lon/hour/dow and fed into the model as one extra block named EXTRA_BLOCK.
         """
         self.history = None
         self.max_length = max_length
-        self.features = features
+        self.features = list(features)
+        self.numerical_features = list(numerical_features) if numerical_features else []
         assert self.features[0] == 'latlon'
         if vocab_size is None:
             self.vocab_size = {
@@ -128,6 +136,15 @@ class AttackModel:
             }
         else:
             self.embedding_size = embedding_size
+        if self.numerical_features:
+            # Extra block must come last, matching the column order produced by encode_trajectory
+            if EXTRA_BLOCK not in self.features:
+                self.features.append(EXTRA_BLOCK)
+            assert self.features[-1] == EXTRA_BLOCK
+            self.vocab_size = dict(self.vocab_size)
+            self.vocab_size[EXTRA_BLOCK] = len(self.numerical_features)
+            self.embedding_size = dict(self.embedding_size)
+            self.embedding_size.setdefault(EXTRA_BLOCK, EXTRA_EMBEDDING_SIZE)
         self.num_features = sum(self.vocab_size[k] for k in features)
         self.scale_factor = scale_factor
         self.lat0, self.lon0 = reference_point
@@ -460,7 +477,7 @@ class AttackModel:
         elif type(x[0]) is pd.DataFrame:
             # Encoding necessary
             start = timer()
-            encoded = _encode(x)
+            encoded = _encode(x, self.numerical_features)
             log.info(f"Encoded trajectories in {round(timer() - start)}s")
 
             start = timer()

@@ -274,6 +274,19 @@ def run_case(case: dict) -> bool:
 
     same_dataset = True if case['Dataset Train'] == case['Dataset Test'] else False
 
+    # Feature set: 'baseline' (original RAoPT) or 'osm' (protected points enriched with public OSM map features)
+    feature_set = str(case.get('Features', 'baseline')).strip().lower()
+    if feature_set in ('', 'nan', 'none'):
+        feature_set = 'baseline'
+    if feature_set == 'osm':
+        from raopt.preprocessing.osm_features import OSM_FEATURES, OSM_SUFFIX
+        numerical_features, protected_suffix = list(OSM_FEATURES), OSM_SUFFIX
+    elif feature_set == 'baseline':
+        numerical_features, protected_suffix = [], ''
+    else:
+        raise ValueError(f"Case {cid}: unknown feature set '{feature_set}' (use 'baseline' or 'osm').")
+    log.info(f"Feature set: {feature_set} {numerical_features}")
+
     # Create the output directory
     odir = Config.get_output_dir() + f"case{cid}/"
     Path(odir).mkdir(parents=True, exist_ok=True)
@@ -282,8 +295,11 @@ def run_case(case: dict) -> bool:
     # Load Data
     ###########################################################################
     log.info("Loading Training/Testing Data")
-    train_basename = get_basename(case['Protection Train'], case['Epsilon Train'], case['M Train'], 1)
-    test_basename = get_basename(case['Protection Test'], case['Epsilon Test'], case['M Test'], 1)
+    # The OSM variant reads <basename>_osm.csv: the SAME protected points as the baseline plus feature columns
+    train_basename = get_basename(case['Protection Train'], case['Epsilon Train'], case['M Train'], 1) \
+        + protected_suffix
+    test_basename = get_basename(case['Protection Test'], case['Epsilon Test'], case['M Test'], 1) \
+        + protected_suffix
     try:
         train_originals = helpers.load_trajectory_dict(dataset=case['Dataset Train'], basename='originals')
         train_protected = helpers.load_trajectory_dict(dataset=case['Dataset Train'], basename=train_basename)
@@ -330,8 +346,10 @@ def run_case(case: dict) -> bool:
     from raopt.ml.encoder import get_encoded_trajectory_dict
     train_originals_encoded = get_encoded_trajectory_dict(
         dataset=case['Dataset Train'], basename="originals", trajectory_dict=train_originals)
+    # Only the protected (input) trajectories get the extra features; originals are targets (lat/lon only)
     train_protected_encoded = get_encoded_trajectory_dict(
-        dataset=case['Dataset Train'], basename=train_basename, trajectory_dict=train_protected)
+        dataset=case['Dataset Train'], basename=train_basename, trajectory_dict=train_protected,
+        numerical_features=numerical_features)
     ###########################################################################
     # Training and Testing
     ###########################################################################
@@ -350,7 +368,8 @@ def run_case(case: dict) -> bool:
             scale_factor=scale_factor,
             learning_rate=learning_rate,
             reference_point=(lat0, lon0),
-            parameter_file=parameter_file
+            parameter_file=parameter_file,
+            numerical_features=numerical_features,
         )
 
         # lstm.model.summary( )
