@@ -101,6 +101,7 @@ def compute_distances(val: (pd.DataFrame, pd.DataFrame, pd.DataFrame, int)) -> d
     res = \
         {
             'Fold': fold,
+            'Trajectory ID': str(o['trajectory_id'].iloc[0]) if 'trajectory_id' in o else None,
             'Euclidean Original - Protected':
                 euclidean_distance_pd(o, p, use_haversine=True, disable_checks=True),
             'Euclidean Original - Reconstructed':

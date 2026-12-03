@@ -145,7 +145,7 @@ class AttackModel:
             self.vocab_size[EXTRA_BLOCK] = len(self.numerical_features)
             self.embedding_size = dict(self.embedding_size)
             self.embedding_size.setdefault(EXTRA_BLOCK, EXTRA_EMBEDDING_SIZE)
-        self.num_features = sum(self.vocab_size[k] for k in features)
+        self.num_features = sum(self.vocab_size[k] for k in self.features)
         self.scale_factor = scale_factor
         self.lat0, self.lon0 = reference_point
         self.param_file = parameter_file
