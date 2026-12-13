@@ -121,6 +121,14 @@ celerybeat.pid
 # SageMath parsed files
 *.sage.py
 
+# RAoPT Results from the author
+..RAoPT_results/
+paper_results/
+
+# Outputs
+output/
+
+
 # Environments
 .env
 .venv
